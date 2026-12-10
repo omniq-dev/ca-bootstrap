@@ -20,6 +20,7 @@ if (-not ([Security.Principal.WindowsPrincipal]$id).IsInRole([Security.Principal
 if (-not (Test-Path "$stage\install.ps1")) {
     $sec   = Read-Host "Enter deployment token" -AsSecureString
     $token = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
+    $token = $token.Trim()
     $hdr   = @{ Authorization = "Bearer $token"; "User-Agent" = "CA-Installer" }
 
     Write-Host "==> Looking up latest release..." -ForegroundColor Cyan
