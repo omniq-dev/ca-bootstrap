@@ -1,58 +1,54 @@
+[CmdletBinding()]
+param(
+    [string]$Repo = "omniq-dev/ca-installer",
+    [string]$AssetName = "ca-installer.zip",
+    [string[]]$OpenPorts = @(),
+    [string[]]$CaProperty = @(),
+    [switch]$SkipConfig,
+    [switch]$SkipFeatures
+)
 
-#!/usr/bin/env bash
-set -euo pipefail
+$ErrorActionPreference = 'Stop'
+$ProgressPreference    = 'SilentlyContinue'
+$stage = "$env:ProgramData\CAInstall\staging"
+$zip   = "$env:ProgramData\CAInstall\$AssetName"
 
-REPO="omniq-dev/ca-installer"
-ASSET_NAME="ca-installer-linux.tar.gz"
-STAGE="/var/tmp/ca-install"
-ARCHIVE="/var/tmp/$ASSET_NAME"
+$id = [Security.Principal.WindowsIdentity]::GetCurrent()
+if (-not ([Security.Principal.WindowsPrincipal]$id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    Write-Host "ERROR: Open PowerShell as Administrator." -ForegroundColor Red; exit 1
+}
 
-if [[ $EUID -ne 0 ]]; then
-  echo "ERROR: Run with sudo." >&2
-  exit 1
-fi
+$script = Get-ChildItem -Path $stage -Filter 'install.ps1' -Recurse -Depth 2 -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
 
-SCRIPT=$(find "$STAGE" -maxdepth 3 -type f -name "install.sh" 2>/dev/null | head -n 1 || true)
+if (-not $script) {
+    $sec   = Read-Host "Enter deployment token" -AsSecureString
+    $token = ([Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))).Trim()
+    $hdr   = @{ Authorization = "Bearer $token"; "User-Agent" = "CA-Installer" }
 
-if [[ -z "$SCRIPT" ]]; then
-  read -rsp "Enter deployment token: " TOKEN </dev/tty
-  TOKEN=$(printf '%s' "$TOKEN" | tr -d '[:space:]')
-  echo ""
+    Write-Host "==> Looking up latest release..." -ForegroundColor Cyan
+    $rel   = Invoke-RestMethod "https://api.github.com/repos/$Repo/releases/latest" -Headers $hdr
+    $asset = $rel.assets | Where-Object { $_.name -eq $AssetName } | Select-Object -First 1
+    if (-not $asset) { throw "$AssetName not found in latest release." }
 
-  echo "==> Looking up latest release..."
-  ASSET_URL=$(curl -fsSL \
-    -H "Authorization: Bearer $TOKEN" \
-    -H "User-Agent: CA-Installer" \
-    "https://api.github.com/repos/$REPO/releases/latest" | \
-    python3 -c "import sys, json; assets = json.load(sys.stdin)['assets']; print(next((a['url'] for a in assets if a['name'] == '$ASSET_NAME'), ''))")
+    Write-Host "==> Downloading $AssetName..." -ForegroundColor Cyan
+    New-Item -ItemType Directory -Force -Path $stage | Out-Null
+    Invoke-WebRequest -Uri $asset.url -Headers ($hdr + @{ Accept = 'application/octet-stream' }) -OutFile $zip -UseBasicParsing
 
-  if [[ -z "$ASSET_URL" ]]; then
-    echo "ERROR: $ASSET_NAME not found (or invalid token)." >&2
-    exit 1
-  fi
+    Write-Host "==> Extracting..." -ForegroundColor Cyan
+    Expand-Archive -Path $zip -DestinationPath $stage -Force
+    Remove-Item $zip -Force
 
-  echo "==> Downloading $ASSET_NAME..."
-  mkdir -p "$STAGE"
-  curl -fL \
-    -H "Authorization: Bearer $TOKEN" \
-    -H "Accept: application/octet-stream" \
-    -o "$ARCHIVE" "$ASSET_URL"
+    $script = Get-ChildItem -Path $stage -Filter 'install.ps1' -Recurse -Depth 2 -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+    if (-not $script) { throw "install.ps1 not found inside $stage after extraction." }
+} else {
+    Write-Host "==> Found staged files from previous run, skipping download." -ForegroundColor Yellow
+}
 
-  echo "==> Extracting to $STAGE..."
-  tar -xzf "$ARCHIVE" -C "$STAGE"
-  rm -f "$ARCHIVE"
+$argsMap = @{}
+if ($OpenPorts)    { $argsMap['OpenPorts']    = $OpenPorts }
+if ($CaProperty)   { $argsMap['CaProperty']   = $CaProperty }
+if ($SkipConfig)   { $argsMap['SkipConfig']   = $true }
+if ($SkipFeatures) { $argsMap['SkipFeatures'] = $true }
 
-  SCRIPT=$(find "$STAGE" -maxdepth 3 -type f -name "install.sh" 2>/dev/null | head -n 1 || true)
-  if [[ -z "$SCRIPT" ]]; then
-    echo "ERROR: install.sh not found inside $STAGE after extraction." >&2
-    exit 1
-  fi
-  chmod +x "$SCRIPT"
-else
-  echo "==> Found staged files from previous run, skipping download."
-fi
-
-if "$SCRIPT" "$@"; then
-  echo "==> Cleaning up staging files..."
-  rm -rf "$STAGE"
-fi
+& $script @argsMap
+if ($LASTEXITCODE -eq 0 -or $null -eq $LASTEXITCODE) { Remove-Item $stage -Recurse -Force }
