@@ -10,7 +10,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference    = 'SilentlyContinue'
 $stage = "$env:ProgramData\CAInstall\staging"
-$zip   = "$env:ProgramData\CAInstall\ca-installer-win.zip"
+$zip   = "$env:ProgramData\CAInstall\ca-installer.zip"
 
 $id = [Security.Principal.WindowsIdentity]::GetCurrent()
 if (-not ([Security.Principal.WindowsPrincipal]$id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -25,10 +25,10 @@ if (-not (Test-Path "$stage\install.ps1")) {
 
     Write-Host "==> Looking up latest release..." -ForegroundColor Cyan
     $rel   = Invoke-RestMethod "https://api.github.com/repos/$Repo/releases/latest" -Headers $hdr
-    $asset = $rel.assets | Where-Object { $_.name -eq 'ca-installer-win.zip' } | Select-Object -First 1
-    if (-not $asset) { throw "ca-installer-win.zip not found in latest release." }
+    $asset = $rel.assets | Where-Object { $_.name -eq 'ca-installer.zip' } | Select-Object -First 1
+    if (-not $asset) { throw "ca-installer.zip not found in latest release." }
 
-    Write-Host "==> Downloading ca-installer-win.zip..." -ForegroundColor Cyan
+    Write-Host "==> Downloading ca-installer.zip..." -ForegroundColor Cyan
     New-Item -ItemType Directory -Force -Path $stage | Out-Null
     Invoke-WebRequest -Uri $asset.url -Headers ($hdr + @{ Accept = 'application/octet-stream' }) -OutFile $zip -UseBasicParsing
 
