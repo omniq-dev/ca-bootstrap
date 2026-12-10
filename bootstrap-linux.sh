@@ -13,6 +13,7 @@ fi
 
 if [[ ! -f "$STAGE/install.sh" ]]; then
   read -rsp "Enter deployment token: " TOKEN </dev/tty
+  TOKEN=$(printf '%s' "$TOKEN" | tr -d '[:space:]')
   echo ""
 
   echo "==> Looking up latest release..."
