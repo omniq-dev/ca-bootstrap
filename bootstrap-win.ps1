@@ -50,5 +50,6 @@ if ($CaProperty)   { $argsMap['CaProperty']   = $CaProperty }
 if ($SkipConfig)   { $argsMap['SkipConfig']   = $true }
 if ($SkipFeatures) { $argsMap['SkipFeatures'] = $true }
 
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
 & $script @argsMap
 if ($LASTEXITCODE -eq 0 -or $null -eq $LASTEXITCODE) { Remove-Item $stage -Recurse -Force }
