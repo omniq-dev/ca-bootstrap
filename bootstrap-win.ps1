@@ -299,6 +299,4 @@ catch {
     if (Test-Path $stage) {
         Write-Host "Staging files preserved at: $stage" -ForegroundColor Yellow
     }
-
-    exit 1
 }
